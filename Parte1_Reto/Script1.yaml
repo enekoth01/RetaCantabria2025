@@ -1,0 +1,304 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  v2 - VPC 10.1.0.0/16 con 3 subredes publicas, 3 privadas
+  y una EC2 Ubuntu publica con UserData
+
+Parameters:
+  KeyPairName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Selecciona la clave SSH del laboratorio
+
+Resources:
+
+  # -------------------------
+  # VPC
+  # -------------------------
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.1.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: retoGrupo1-vpc
+
+  IPv6CidrBlock:
+    Type: AWS::EC2::VPCCidrBlock
+    Properties:
+      VpcId: !Ref VPC
+      AmazonProvidedIpv6CidrBlock: true
+
+  # -------------------------
+  # Subredes Publicas
+  # -------------------------
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6CidrBlock
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      AssignIpv6AddressOnCreation: true
+      Ipv6CidrBlock: !Select [ 0, !Cidr [ !Select [ 0, !GetAtt VPC.Ipv6CidrBlocks ], 6, 64 ] ]
+      Tags:
+        - Key: Name
+          Value: public-subnet-1
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6CidrBlock
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      AssignIpv6AddressOnCreation: true
+      Ipv6CidrBlock: !Select [ 1, !Cidr [ !Select [ 0, !GetAtt VPC.Ipv6CidrBlocks ], 6, 64 ] ]
+      Tags:
+        - Key: Name
+          Value: public-subnet-2
+
+  PublicSubnet3:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6CidrBlock
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.2.0/24
+      AvailabilityZone: !Select [2, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      AssignIpv6AddressOnCreation: true
+      Ipv6CidrBlock: !Select [ 2, !Cidr [ !Select [ 0, !GetAtt VPC.Ipv6CidrBlocks ], 6, 64 ] ]
+      Tags:
+        - Key: Name
+          Value: public-subnet-3
+
+  # -------------------------
+  # Subredes Privadas
+  # -------------------------
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6CidrBlock
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.3.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      AssignIpv6AddressOnCreation: true
+      Ipv6CidrBlock: !Select [ 3, !Cidr [ !Select [ 0, !GetAtt VPC.Ipv6CidrBlocks ], 6, 64 ] ]
+      Tags:
+        - Key: Name
+          Value: private-subnet-1
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6CidrBlock
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.4.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      AssignIpv6AddressOnCreation: true
+      Ipv6CidrBlock: !Select [ 4, !Cidr [ !Select [ 0, !GetAtt VPC.Ipv6CidrBlocks ], 6, 64 ] ]
+      Tags:
+        - Key: Name
+          Value: private-subnet-2
+
+  PrivateSubnet3:
+    Type: AWS::EC2::Subnet
+    DependsOn: IPv6CidrBlock
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.5.0/24
+      AvailabilityZone: !Select [2, !GetAZs '']
+      AssignIpv6AddressOnCreation: true
+      Ipv6CidrBlock: !Select [ 5, !Cidr [ !Select [ 0, !GetAtt VPC.Ipv6CidrBlocks ], 6, 64 ] ]
+      Tags:
+        - Key: Name
+          Value: private-subnet-3
+
+# -------------------------
+  # Internet Gateway
+  # -------------------------
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: retoGrupo1-igw
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # -------------------------
+  # Route Table Publica
+  # -------------------------
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: public-rt
+
+  DefaultPublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet3RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet3
+      RouteTableId: !Ref PublicRouteTable
+
+  # -------------------------
+  # Route Table Privadas
+  # -------------------------
+  PrivateRouteTable1:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: private-rt-1
+
+  PrivateRouteTable2:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: private-rt-2
+
+  PrivateRouteTable3:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: private-rt-3
+
+  PrivateSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1
+      RouteTableId: !Ref PrivateRouteTable1
+
+  PrivateSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable2
+
+  PrivateSubnet3RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet3
+      RouteTableId: !Ref PrivateRouteTable3
+
+  # -------------------------
+  # Security Group
+  # -------------------------
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Permitir SSH y HTTP
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+  # -------------------------
+  # EC2 Ubuntu
+  # -------------------------
+  UbuntuInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t2.micro
+      ImageId: ami-0fc5d935ebf8bc3bc
+      SubnetId: !Ref PublicSubnet1
+      SecurityGroupIds:
+        - !Ref WebSecurityGroup
+      KeyName: !Ref KeyPairName
+      Tags:
+        - Key: Name
+          Value: ubuntuBastion
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          sudo apt update -y && sudo apt upgrade -y
+          sudo apt install -y apache2 php libapache2-mod-php php-mysql php-curl git
+          sudo mkdir /var/www/2025RetaCantabriaASIR2Grupo1
+
+          # Crear directorio de logs personalizado
+          sudo mkdir -p /var/log/retoGrupo1
+          sudo chown www-data:www-data /var/log/retoGrupo1
+          sudo chmod 750 /var/log/retoGrupo1
+
+          # Crear archivo de configuración de VirtualHost para Apache
+          sudo tee /etc/apache2/sites-available/2025retacantabriaasir2grupo1.conf > /dev/null <<EOF
+          <VirtualHost *:80>
+              ServerAdmin webmaster@localhost
+              ServerName alisal01.com.es
+              DocumentRoot /var/www/2025RetaCantabriaASIR2Grupo1
+              ErrorLog /var/log/retoGrupo1/error.log
+              CustomLog /var/log/retoGrupo1/access.log combined
+              <Directory /var/www/2025RetaCantabriaASIR2Grupo1>
+                  AllowOverride All
+                  Require all granted
+              </Directory>
+          </VirtualHost>
+          EOF
+
+          sudo a2dissite 000-default.conf
+          sudo a2ensite 2025retacantabriaasir2grupo1.conf
+          sudo systemctl reload apache2
+
+          # Clonar repo privado de GitHub usando token personal
+	GITHUB_TOKEN="REPLACE_WITH_SECRET"
+	REPO_URL="github.com/IESAlisal/2025RetaCantabriaASIR2Grupo1.git"
+	DEST_DIR="/var/www/2025RetaCantabriaASIR2Grupo1"
+
+	git clone https://$GITHUB_TOKEN@$REPO_URL $DEST_DIR
+
+          sudo mkdir /backups
+          sudo mkdir -p /var/scripts/
+          sudo mv /var/www/2025RetaCantabriaASIR2Grupo1/scripts/* /var/scripts/
+          sudo chmod +x /var/scripts/*
+          sudo chmod 700 /var/scripts/backupsBaseDatos.sh
+          sudo useradd -m -s /bin/bash backup
+          sudo echo "backup:backup" | chpasswd
+          sudo chown backup:backup /var/scripts/backupsBaseDatos.sh
+          sudo bash -c '(crontab -u backup -l 2>/dev/null; echo "0 2 * * * /bin/bash /var/scripts/backupsBaseDatos.sh") | crontab -u backup -'
+          
+          
+
+Outputs:
+  InstanceId:
+    Description: ID de la instancia EC2
+    Value: !Ref UbuntuInstance
+

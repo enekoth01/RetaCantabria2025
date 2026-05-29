@@ -1,0 +1,203 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  v5 - Auto Scaling Group con Application Load Balancer
+  balanceando trafico HTTP hacia instancias privadas
+
+Parameters:
+
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Description: AMI personalizada creada desde ubuntuBastion
+
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC creada en el stack base
+
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subred privada AZ1
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subred privada AZ2
+
+  PrivateSubnet3:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subred privada AZ3
+
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subred publica AZ1 (ALB)
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subred publica AZ2 (ALB)
+
+  PublicSubnet3:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subred publica AZ3 (ALB)
+
+Resources:
+
+  # -------------------------
+  # Security Group ALB
+  # -------------------------
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso HTTP publico al ALB
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+  # -------------------------
+  # Security Group ASG
+  # -------------------------
+  AsgSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso HTTP solo desde el ALB
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+
+  # -------------------------
+  # Security Group RDS
+  # -------------------------
+  AuroraSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso MySQL desde instancias del ASG
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref AsgSecurityGroup
+
+  # -------------------------
+  # Target Group
+  # -------------------------
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: web-target-group
+      Port: 80
+      Protocol: HTTP
+      VpcId: !Ref VpcId
+      TargetType: instance
+      HealthCheckPath: /
+      HealthCheckProtocol: HTTP
+      Matcher:
+        HttpCode: 200
+
+  # -------------------------
+  # Application Load Balancer
+  # -------------------------
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: web-alb
+      Scheme: internet-facing
+      Type: application
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+      Subnets:
+        - !Ref PublicSubnet1
+        - !Ref PublicSubnet2
+        - !Ref PublicSubnet3
+
+  # -------------------------
+  # Listener HTTP
+  # -------------------------
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargetGroup
+
+  # -------------------------
+  # Launch Template
+  # -------------------------
+  WebLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: web-launch-template-v1
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: t2.micro
+        SecurityGroupIds:
+          - !Ref AsgSecurityGroup
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: web-asg-instance
+
+  # -------------------------
+  # Auto Scaling Group
+  # -------------------------
+  WebAutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      VPCZoneIdentifier:
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+        - !Ref PrivateSubnet3
+      MinSize: '3'
+      MaxSize: '3'
+      DesiredCapacity: '3'
+      TargetGroupARNs:
+        - !Ref WebTargetGroup
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WebLaunchTemplate
+        Version: !GetAtt WebLaunchTemplate.LatestVersionNumber
+      Tags:
+        - Key: Name
+          Value: web-asg
+          PropagateAtLaunch: true
+
+  # -------------------------
+  # RDS MySQL Standalone
+  # -------------------------
+  MySQLInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: mydb-instance
+      AllocatedStorage: 20
+      DBInstanceClass: db.t3.micro
+      Engine: mysql
+      EngineVersion: '8.0'
+      MasterUsername: adminuser
+      MasterUserPassword: adminpassword123
+      VPCSecurityGroups:
+        - !Ref AuroraSecurityGroup
+      DBSubnetGroupName: !Ref AuroraSubnetGroup
+      PubliclyAccessible: false
+      MultiAZ: false
+      StorageType: gp2
+      DeletionProtection: false
+
+Outputs:
+
+  LoadBalancerDNS:
+    Description: DNS publico del Application Load Balancer
+    Value: !GetAtt ApplicationLoadBalancer.DNSName
+
+  AutoScalingGroupName:
+    Description: Nombre del Auto Scaling Group
+    Value: !Ref WebAutoScalingGroup
+
+  MySQLInstanceEndpoint:
+    Description: Endpoint de la instancia MySQL
+    Value: !GetAtt MySQLInstance.Endpoint.Address

@@ -1,0 +1,212 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  2º ASIR - Migración de WordPress a AWS
+  VPC con subred pública y dos privadas
+  EC2 WordPress y MySQL sobre Ubuntu con UserData
+
+Parameters:
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Clave SSH para acceder a las instancias EC2
+
+Resources:
+
+  #####################
+  # VPC
+  #####################
+  Grupo1WordpressVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.40.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: grupo1-wordpress
+
+  #####################
+  # Internet Gateway
+  #####################
+  Grupo1IGW:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: grupo1-igw
+
+  AttachIGW:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Grupo1WordpressVPC
+      InternetGatewayId: !Ref Grupo1IGW
+
+  #####################
+  # Subred pública (10)
+  #####################
+  PublicSubnet10:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Grupo1WordpressVPC
+      CidrBlock: 10.40.10.0/24
+      MapPublicIpOnLaunch: true
+      AvailabilityZone: us-east-1a
+      Tags:
+        - Key: Name
+          Value: grupo1-subnet-publica-10
+
+  #####################
+  # Subred privada A (20)
+  #####################
+  PrivateSubnet20:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Grupo1WordpressVPC
+      CidrBlock: 10.40.20.0/24
+      AvailabilityZone: us-east-1a
+      Tags:
+        - Key: Name
+          Value: grupo1-subnet-privada-20
+
+  #####################
+  # Subred privada B (30)
+  #####################
+  PrivateSubnet30:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Grupo1WordpressVPC
+      CidrBlock: 10.40.30.0/24
+      AvailabilityZone: us-east-1b
+      Tags:
+        - Key: Name
+          Value: grupo1-subnet-privada-30
+
+  #####################
+  # Tabla de rutas pública
+  #####################
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Grupo1WordpressVPC
+      Tags:
+        - Key: Name
+          Value: grupo1-rtb-public
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachIGW
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Grupo1IGW
+
+  PublicSubnetAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet10
+      RouteTableId: !Ref PublicRouteTable
+
+  #####################
+  # Security Group WordPress
+  #####################
+  WordpressSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso WordPress (SSH, HTTP, HTTPS)
+      VpcId: !Ref Grupo1WordpressVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: grupo1-wp-sg
+
+  #####################
+  # Security Group MySQL
+  #####################
+  MySQLSG:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso MySQL solo desde WordPress
+      VpcId: !Ref Grupo1WordpressVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref WordpressSG
+      Tags:
+        - Key: Name
+          Value: grupo1-mysql-sg
+
+  #####################
+  # EC2 WordPress (Ubuntu)
+  #####################
+  WordpressEC2:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t2.micro
+      KeyName: !Ref KeyName
+      ImageId: ami-08c40ec9ead489470   # Ubuntu Server 20.04 LTS (us-east-1)
+      SubnetId: !Ref PublicSubnet10
+      SecurityGroupIds:
+        - !Ref WordpressSG
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          sudo apt update -y && sudo apt upgrade -y
+          sudo apt install -y apache2 mysql-client php libapache2-mod-php php-mysql
+      Tags:
+        - Key: Name
+          Value: grupo1-wordpress-ec2
+
+  #####################
+  # Elastic IP WordPress
+  #####################
+  WordpressEIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+
+  EIPAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      InstanceId: !Ref WordpressEC2
+      EIP: !Ref WordpressEIP
+
+  #####################
+  # EC2 MySQL (Ubuntu)
+  #####################
+  MySQLEC2:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t2.micro
+      KeyName: !Ref KeyName
+      ImageId: ami-08c40ec9ead489470   # Ubuntu Server 20.04 LTS (us-east-1)
+      SubnetId: !Ref PrivateSubnet20
+      SecurityGroupIds:
+        - !Ref MySQLSG
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          sudo apt update -y && sudo apt upgrade -y
+          sudo apt install -y mysql-server
+      Tags:
+        - Key: Name
+          Value: grupo1-mysql-ec2
+
+#####################
+# Outputs
+#####################
+Outputs:
+  WordpressPublicIP:
+    Description: IP pública del servidor WordPress
+    Value: !Ref WordpressEIP

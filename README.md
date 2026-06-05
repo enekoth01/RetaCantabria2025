@@ -213,14 +213,6 @@ Este proyecto busca simular un entorno real de administración TI aplicando conc
 
 Proyecto académico en desarrollo activo, con base funcional completa para la gestión interna de una academia de arte y margen de ampliación para nuevas funcionalidades.
 
-## Autor
-
-Proyecto desarrollado por:
-
-- Nombre y apellidos
-- Perfil de GitHub: https://github.com/usuario
-- Perfil de LinkedIn: https://www.linkedin.com/in/usuario
-
 ## Licencia
 
 Proyecto desarrollado con fines educativos y formativos.  
